@@ -5,6 +5,9 @@
 A [DSH](https://github.com/deepseek-ai) (DeepSeek Harness) plugin that lets your agent
 ask a paid model for advice, without ever handing that model your repository.
 
+> **New here?** [docs/USAGE.zh-CN.md](docs/USAGE.zh-CN.md) is a step-by-step walkthrough:
+> install, configure, when to flip the switch, and what a consult actually costs (Chinese).
+
 The advisor is a **bare LLM request**: no tools, no shell, no filesystem, no sandbox.
 It reads only the material the calling agent inlines and answers with text. The agent
 that owns the tools performs every edit, every command, every verification. That split
