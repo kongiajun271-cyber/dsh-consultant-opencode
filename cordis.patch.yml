@@ -1,0 +1,29 @@
+# Bundle patch layer for dsh-opencode-advisor.
+#
+# Mounts the advisor plugin into a dsh profile composition. The plugin registers
+# a single `ask_advisor` tool into the shared `tools` registry.
+- insert:
+    - id: opencode-advisor
+      name: dsh-opencode-advisor
+      config:
+        # Admit more than one consultant here and the tool grows a `model`
+        # parameter for per-call selection. The first entry is the default.
+        # `opencode-gemini4` is the openai-completions route declared in the
+        # desktop profile: zen serves argon/carbon only on /v1/chat/completions.
+        models:
+          - provider: opencode
+            model: gemini-3.8-flash
+            label: Gemini 3.8 Flash
+          - provider: opencode
+            model: claude-sonnet-5-5
+            label: Claude Sonnet 5.5
+          - provider: opencode
+            model: claude-opus-5-5
+            label: Claude Opus 5.5
+          - provider: opencode-gemini4
+            model: gemini-4-argon
+            label: Gemini 4 Argon
+          - provider: opencode-gemini4
+            model: gemini-4-carbon
+            label: Gemini 4 Carbon
+        timeoutMs: 180000

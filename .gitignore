@@ -1,0 +1,21 @@
+# Node
+node_modules/
+*.log
+npm-debug.log*
+
+# Editors and OS noise
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local DSH state and scratch
+.dsh/
+.dsh-advisor-toggle.json
+*.local.json
+
+# Build output
+dist/
+coverage/
+*.tgz
