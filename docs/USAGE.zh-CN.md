@@ -211,6 +211,63 @@ curl -s https://opencode.ai/zen/v1/messages \
 
 返回 200 且内容为 `READY`，说明 key、模型、端点三者都对。然后回 DSH 里选一次模型问句话确认。
 
+### 第 6 步：以后 zen 上新模型，怎么加进来
+
+Zen 出新模型很频繁，但更新清单只有两种情形：**DSH 的内置目录认识它**，或者**不认识**。
+先看现在有哪些：
+
+```bash
+curl -s https://opencode.ai/zen/v1/models \
+  -H "Authorization: Bearer $OPENCODE_API_KEY" \
+  | grep -o '"id":"[^"]*"'
+```
+
+**情况一：内置目录里有它 —— 加一行就够**
+
+内置目录在 DSH 安装目录的 `resources\app.asar` 里，路径是
+`@earendil-works/pi-ai/dist/providers/data/opencode.json`。拿模型 id 在那份 JSON 里搜一下，
+有就说明协议、上下文长度、输出上限都是已知的，你只需要在对应路由的 `models:` 下面加：
+
+```yaml
+          - id: 新模型id
+```
+
+**情况二：目录里没有它 —— 得自己声明一条路由**
+
+因为一条路由只能有一个 `api`，而“目录里没有的模型”没人告诉 DSH 它讲哪种协议。
+先拿第 5 步的 curl 换个端点试，**谁能通就用谁**：
+
+| 哪个端点能返回 200 | 该写哪个 `api` |
+| --- | --- |
+| `POST https://opencode.ai/zen/v1/messages` | `anthropic-messages` |
+| `POST https://opencode.ai/zen/v1/chat/completions` | `openai-completions` |
+| `POST https://opencode.ai/inference/google/v1beta/models/<id>:generateContent` | `google-generative-ai` |
+
+然后照着模板写全（漏 `api` 会报 `needs an api`，漏 `baseURL` 会报 `needs a baseURL`）：
+
+```yaml
+      opencode-新分组:                      # 路由名，随便起，顾问和会话都按这个名字引用
+        displayName: OpenCode Zen · 你起的名字
+        api: openai-completions
+        baseURL: https://opencode.ai/zen/v1
+        apiKeyEnv: OPENCODE_API_KEY
+        models:
+          - id: 新模型id
+            name: 显示名
+            contextWindow: 1048576
+            maxTokens: 65536
+            input: [text, image]
+```
+
+**先验再加**：403 / 405 的就别加 —— 接进来也只是一个必然失败的选项（`claude-fable-5-2` 就是这种）。
+加进去之后如果第一次调用报 `INVALID_REQUEST ... thinking`，回到第 4 步给这个模型补
+`reasoningEfforts: false`。
+
+**删掉一个模型**：把 `models:` 里那一行删掉，重启即可；顺手在 zen 控制台也把它的权限关掉，两层都干净。
+
+改完重启 DSH，**会话**的模型选择器里就会多出（或少掉）它；要让它出现在**顾问下拉**里，
+还得去第四节往 `config.models` 里加一条 —— 那是两个清单，别指望改一处两处都变。
+
 ### OpenCode Zen 的坑，一次列清
 
 | 现象 | 真实原因 |
@@ -262,6 +319,9 @@ curl -s https://opencode.ai/zen/v1/messages \
 - 改完 `cordis.patch.yml` **需要重启 DSH**（这个文件是启动时读的）；而开关状态、模型选择是热生效的，不用重启。
 
 想控制花销，就只留一两个模型；模型越多，agent 越可能挑贵的那个。
+
+注意这里改的是**顾问下拉**。会话里能选哪些模型，由第三节那两条路由决定 —— 两边是两份独立清单，
+改了一处不会带动另一处。
 
 ---
 
