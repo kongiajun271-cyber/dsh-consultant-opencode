@@ -5,8 +5,8 @@
 这是一个 [DSH](https://github.com/deepseek-ai)（DeepSeek Harness）插件：让你的 agent
 向付费模型请教，但绝不把仓库交给它。
 
-> **第一次用？** 先看 [docs/USAGE.zh-CN.md](docs/USAGE.zh-CN.md)：安装三步、配置、开关怎么用、
-> 一次咨询到底花多少钱，一步一步来。
+> **第一次用？** 先看 [docs/USAGE.zh-CN.md](docs/USAGE.zh-CN.md)：先把 OpenCode Zen 路由配通、
+> 再装插件、开关怎么用、一次咨询到底花多少钱，一步一步来。
 
 顾问是一次**裸 LLM 请求**——没有工具、没有 shell、没有文件系统、没有沙箱。它只能读到
 调用方内联进去的材料，只能用文字回答。所有改动、命令、验证都由持有工具的 agent 自己完成。

@@ -26,10 +26,11 @@
 | 需要 | 说明 |
 | --- | --- |
 | DSH 桌面版 | 需要有 `webServer` 与 `systemPrompt` 两个服务（近几个版本都有） |
-| 一条能用的 LLM 路由 | 顾问要调用的模型，得先在 `llm-pi-ai` 里配好 |
+| 一条能用的 LLM 路由 | 顾问要调用的模型，得先在 `llm-pi-ai` 里配好 —— 见 [第三节](#三把-opencode-zen-配好) |
 | Node 20+ | 只有跑测试时需要 |
 
 先确认路由是通的。在 DSH 里随便新建会话、选一次目标模型、问一句“你好”，能正常回复就说明路由没问题。
+如果还没配过 zen 路由，直接跳到第三节，配完再回来装插件。
 
 ---
 
@@ -90,13 +91,145 @@ New-Item -ItemType Junction `
 1. 输入框上方（模型选择器那一带）多出一个**顾问开关**和模型下拉；
 2. 让 agent 调一次工具，比如直接说「用 ask_advisor 问一下：现在这个目录里有什么」。
 
-如果开关出现了但开关点不动、且 `ask_advisor` 不在工具表里 —— 说明宿主半边没挂上，去看 [排错](#六排错) 的第一行。
+如果开关出现了但开关点不动、且 `ask_advisor` 不在工具表里 —— 说明宿主半边没挂上，去看 [排错](#七排错) 的第一行。
 
 ---
 
-## 三、配置顾问用哪个模型
+## 三、把 OpenCode Zen 配好
 
-改插件目录里的 `cordis.patch.yml`：
+顾问要调用 zen 上的模型，前提是 DSH 里**已经有这些模型可选**。这一节就是把这层地基打好 ——
+配好之后，会话里的模型选择器和顾问下拉用的是同一批路由。
+
+### 第 1 步：拿 API key，顺手关掉不用的模型
+
+在 [opencode.ai/zen](https://opencode.ai/zen) 控制台创建一个 key（形如 `oc_sk_...`）。
+
+同一个控制台里还有模型权限开关：把**永远用不到的付费模型关掉**。DSH 的路由只列白名单，这一步是
+再加一层保险 —— 万一哪天白名单写错，控制台这边也不会放行。
+
+### 第 2 步：把 key 写进 DSH 的凭据文件
+
+文件：`C:\Users\<你的用户名>\.dsh\.credentials.yaml`
+
+在 `refs:` 下面加一行（**保留文件里原有的条目**，不要整个覆盖）：
+
+```yaml
+refs:
+  OPENCODE_API_KEY: oc_sk_你的key
+```
+
+这个名字就是后面路由里的 `apiKeyEnv`，**两边必须一字不差**。改完重启 DSH。
+
+### 第 3 步：声明两条路由
+
+文件：`C:\Users\<你的用户名>\.dsh\profiles\desktop\cordis.patch.yml`
+
+```yaml
+- id: llm-pi-ai
+  name: "@deepseek-ai/dsh-llm-pi-ai"
+  config:
+    providers:
+      # 路由一：协议由内置目录决定（Claude 走 anthropic、gemini-3.8 走 google…）
+      opencode:
+        apiKeyEnv: OPENCODE_API_KEY
+        models:
+          - id: claude-opus-5-5
+            reasoningEfforts: false
+          - id: claude-sonnet-5-5
+            reasoningEfforts: false
+          - id: claude-haiku-5-5
+          - id: gemini-3.8-flash
+          - id: grok-4.7
+          - id: muse-spark-1.3
+          - id: qwen3.8-flash
+
+      # 路由二：只为 Gemini 4 单开，因为这两个模型只有 OpenAI 兼容端点能调通
+      opencode-gemini4:
+        displayName: OpenCode Zen · Gemini 4
+        api: openai-completions
+        baseURL: https://opencode.ai/zen/v1
+        apiKeyEnv: OPENCODE_API_KEY
+        models:
+          - id: gemini-4-argon
+            name: Gemini 4 Argon
+            contextWindow: 1048576
+            maxTokens: 65536
+            input: [text, image]
+            reasoningEfforts:
+              low: low
+              medium: medium
+              high: high
+          - id: gemini-4-carbon
+            name: Gemini 4 Carbon
+            contextWindow: 1048576
+            maxTokens: 65536
+            input: [text, image]
+            reasoningEfforts:
+              low: low
+              medium: medium
+              high: high
+```
+
+**为什么要两条路由**，这是最容易困惑的地方：
+
+- 一条路由只能声明**一个** `api`（协议）。`opencode` 是混合路由，协议由内置目录逐模型决定，
+  所以能同时列 Claude、Gemini 3.8、Grok、Qwen；
+- `gemini-4-argon/carbon` 不在内置目录里，且只认 OpenAI 兼容端点
+  （`/zen/v1/chat/completions`）；google 原生路径 `/v1beta/models/<id>:generateContent` 一律 **405**。
+  所以必须单独开一条，自己写 `api` + `baseURL`，并把模型元数据（上下文、输出上限）列全 ——
+  没有内置目录时，DSH 不会替你猜。
+
+改完重启 DSH，会话的模型选择器里应该能看到 `OpenCode Zen · Gemini 4` 这一组。
+
+### 第 4 步：Claude 5.5 必须标 `reasoningEfforts: false`
+
+不标的话，第一次调用就会失败：
+
+```
+400 invalid_request_error: To turn thinking off on this model, send
+"thinking": {"type": "between_tools"} instead of {"type": "disabled"}.
+```
+
+原因：pi-ai 对“支持思考、但调用方没指定档位”的模型，会主动发 `thinking: {type: "disabled"}`；
+而 5.5 家族要么接受 `between_tools`、要么接受 `adaptive`、要么干脆别带，唯独拒绝 `disabled`。
+
+声明成非推理模型后，请求里就不再有 `thinking` 字段，一次解决。代价是这两个模型在 DSH 里失去
+extended thinking；好处是这个改动**下一次请求就生效，不用重启**（LLM 配置是每次请求重读的）。
+
+### 第 5 步：验证
+
+先验 key 和端点（把 key 换成自己的）：
+
+```bash
+curl -s https://opencode.ai/zen/v1/messages \
+  -H "x-api-key: $OPENCODE_API_KEY" \
+  -H "anthropic-version: 2023-06-01" \
+  -H 'content-type: application/json' \
+  -d '{"model":"claude-sonnet-5-5","max_tokens":32,
+       "messages":[{"role":"user","content":[{"type":"text","text":"Reply with exactly: READY"}]}]}'
+```
+
+返回 200 且内容为 `READY`，说明 key、模型、端点三者都对。然后回 DSH 里选一次模型问句话确认。
+
+### OpenCode Zen 的坑，一次列清
+
+| 现象 | 真实原因 |
+| --- | --- |
+| `403 Model access is disabled` | 控制台没给这个模型授权 |
+| `403 Upstream request failed: Endpoint is unavailable.` | 模型在你这个端点上还没开放（`claude-fable-5-2` 目前就是这样，**别接**） |
+| `403 RegionError: not available in your country` | 地区限制（`muse-ember-1.0`），与风控无关 |
+| `405` | 走错端点了：google 系列要用 `/inference/google/v1beta/models/<id>` |
+| `INVALID_REQUEST ... thinking` | 见第 4 步 |
+| 免费模型动不动就失败 / 被限流 | 免费档有地区限制和日调用上限，别拿它当主力 |
+
+接口细节（各家族端点表、凭证 header、价格快照）都在 [ZEN-ROUTES.md](ZEN-ROUTES.md)。
+
+---
+
+## 四、配置顾问用哪个模型
+
+改插件目录里的 `cordis.patch.yml`。这里的 `provider` 就是**第三节配好的路由名**（`opencode`、`opencode-gemini4`），
+下拉里能选到哪些模型，完全由这段配置决定：
 
 ```yaml
 - insert:
@@ -110,9 +243,15 @@ New-Item -ItemType Junction `
           - provider: opencode
             model: claude-sonnet-5-5
             label: Claude Sonnet 5.5
+          - provider: opencode
+            model: claude-opus-5-5
+            label: Claude Opus 5.5
           - provider: opencode-gemini4
             model: gemini-4-argon
             label: Gemini 4 Argon
+          - provider: opencode-gemini4
+            model: gemini-4-carbon
+            label: Gemini 4 Carbon
         timeoutMs: 180000
 ```
 
@@ -126,7 +265,7 @@ New-Item -ItemType Junction `
 
 ---
 
-## 四、日常怎么用
+## 五、日常怎么用
 
 ### 开关关着（默认）
 
@@ -175,7 +314,7 @@ agent 只有在你**明说**的时候才会咨询。有效的说法：
 
 ---
 
-## 五、成本
+## 六、成本
 
 顾问便宜的原因很朴素：它只收到你内联的那点材料，而不是整段对话历史。
 
@@ -198,7 +337,7 @@ agent 只有在你**明说**的时候才会咨询。有效的说法：
 
 ---
 
-## 六、排错
+## 七、排错
 
 | 现象 | 原因与处理 |
 | --- | --- |
@@ -218,7 +357,7 @@ agent 只有在你**明说**的时候才会咨询。有效的说法：
 
 ---
 
-## 七、卸载
+## 八、卸载
 
 1. 从 profile `package.json` 的 `bundles` 里删掉 `dsh-opencode-advisor`，再删 `dependencies` 里的那行；
 2. 删掉 `node_modules\dsh-opencode-advisor` 这个 junction；
